@@ -1,218 +1,255 @@
 <p align="center">
-  <img src="./assets/readme/hero.svg" width="100%" alt="Kimi — design-aware Agent delegation to a local Kimi Code CLI">
+  <img src="./assets/readme/hero.svg" width="100%" alt="Kimi Windows 子 Agent Skill">
 </p>
 
 <p align="center">
-  <strong>Delegate focused coding and design tasks from any Agent to your local Kimi Code CLI.</strong><br>
-  <sub>让任意 Agent 稳定地调用本地 Kimi Code：捕获进度、续接会话，并返回紧凑的 Markdown 结果。</sub>
+  <strong>让主 Agent 在 Windows 上稳定调用本地 Kimi Code CLI。</strong><br>
+  <sub>支持进度捕获、会话续接、上下文文件提示和 Markdown 结果交接。</sub>
 </p>
 
 <p align="center">
-  <a href="#install">Install</a> ·
-  <a href="#first-task">First task</a> ·
-  <a href="#capabilities">Capabilities</a> ·
-  <a href="#limits-and-safety">Limits</a>
+  <a href="#安装">安装</a> ·
+  <a href="#第一次调用">第一次调用</a> ·
+  <a href="#参数">参数</a> ·
+  <a href="#安全边界">安全边界</a>
 </p>
 
-## What this is
+## 项目说明
 
-An unofficial, host-agnostic [Agent Skill](./SKILL.md) that wraps the local [`kimi`](https://github.com/MoonshotAI/kimi-code) command for predictable, non-interactive delegation. Any Agent that can load `SKILL.md` and execute a shell command can use it. Unix hosts use Bash; Windows hosts use the native PowerShell wrapper.
+这是一个供 Agent 使用的 Kimi 子 Agent Skill。它通过本地 [Kimi Code CLI](https://github.com/MoonshotAI/kimi-code) 执行聚焦的编码、界面设计和代码审查任务，并把过程摘要、会话 ID 和最终 Markdown 结果交回调用方。
 
-Kimi is especially useful when a task benefits from strong UI/UX judgment, visual direction, design-system thinking, or polished frontend implementation. The wrapper adds the orchestration layer that a calling Agent needs: focused context, JSONL capture, compact progress, resumable sessions, and a Markdown handoff.
+本项目是 [oil-oil/kimi](https://github.com/oil-oil/kimi) 的 Windows 兼容改造版，保留原项目的 Skill 工作流和 Bash 入口，同时增加原生 PowerShell 包装器以及 Windows 回归测试。
 
-```text
-Agent request → ask_kimi.sh / ask_kimi.ps1 → Kimi stream-json → result.md + session_id → Agent review
-```
+### 与原仓库的关系
 
-## Proof, not ceremony
+- 原始项目：[oil-oil/kimi](https://github.com/oil-oil/kimi)
+- 当前项目：[zzkhaz/codex-kimi-subagent-win](https://github.com/zzkhaz/codex-kimi-subagent-win)
+- 本项目重点解决 Windows 环境下的启动、参数传递、JSONL 输出解析、进程清理和 PowerShell 5.1/7 兼容问题。
+- Bash 版本仍然保留，用于 macOS、Linux 和 Git Bash；Windows 原生环境优先使用 <code>scripts/ask_kimi.ps1</code>。
 
-```console
-$ ./scripts/ask_kimi.sh "Review this interface and improve the layout" \
-    --workspace ./my-app \
-    --file src/App.tsx \
-    --file references/current-ui.png
+调用链如下：
 
-[kimi] tool: Read
-[kimi] tool: Edit
-session_id=session_…
-output_path=…/.runtime/20260718-….md
-elapsed=12s
-```
+~~~text
+主 Agent 请求
+    ↓
+ask_kimi.ps1 / ask_kimi.sh
+    ↓
+本地 Kimi Code CLI（stream-json）
+    ↓
+进度摘要 + session_id + Markdown 结果
+    ↓
+主 Agent 审查并决定后续动作
+~~~
 
-The caller reads the result, reviews the workspace changes, and can resume the same Kimi session for a genuine follow-up.
+## 适用场景
 
-## Install
+当任务需要更强的界面和视觉判断时，可以把工作交给 Kimi，例如：
 
-### macOS/Linux requirements
+- UI/UX 评审、布局和排版调整
+- 设计系统、前端组件和页面细节打磨
+- 结合代码与图片、视频参考进行实现
+- 独立的代码阅读、重构和回归测试补充
 
-- macOS or Linux with Bash 3.2+
-- [Kimi Code CLI](https://github.com/MoonshotAI/kimi-code) installed and authenticated
-- [`jq`](https://jqlang.org/) available on `PATH`
-- An Agent that can load `SKILL.md` and run local shell commands
+调用方只需能加载 <code>SKILL.md</code> 并执行本地命令即可使用本项目。
 
-### Windows requirements
+## 安装
 
-- Windows 10 or Windows 11
-- Windows PowerShell 5.1 or PowerShell 7+
-- [Kimi Code CLI](https://github.com/MoonshotAI/kimi-code) installed and authenticated
-- An Agent that can load `SKILL.md` and run a local PowerShell command
+### Windows
 
-The Windows entry point does not require Bash or `jq`. It accepts the same task, context, session, model, directory, and Markdown output options as the Bash wrapper.
+要求：
 
-Clone the repository, then link it into the Skill directory used by your Agent:
+- Windows 10 或 Windows 11
+- Windows PowerShell 5.1 或 PowerShell 7+
+- 已安装并完成认证的 [Kimi Code CLI](https://github.com/MoonshotAI/kimi-code)
+- 能加载 <code>SKILL.md</code> 并执行 PowerShell 命令的 Agent
 
-```bash
-git clone https://github.com/oil-oil/kimi.git
-cd kimi
+Windows 入口不依赖 Bash 和 <code>jq</code>。先检查 Kimi CLI：
+
+~~~powershell
+kimi --version
+kimi doctor
+~~~
+
+克隆本项目：
+
+~~~powershell
+git clone https://github.com/zzkhaz/codex-kimi-subagent-win.git
+cd codex-kimi-subagent-win
+~~~
+
+然后把本项目链接或复制到 Agent 使用的 Skill 目录中。不同 Agent 的 Skill 目录位置可能不同，也可以直接加载本项目的 <code>SKILL.md</code>。
+
+### macOS/Linux/Git Bash
+
+要求：
+
+- macOS 或 Linux，以及 Bash 3.2+
+- 已安装并完成认证的 [Kimi Code CLI](https://github.com/MoonshotAI/kimi-code)
+- <code>jq</code> 已加入 <code>PATH</code>
+
+~~~bash
+git clone https://github.com/zzkhaz/codex-kimi-subagent-win.git
+cd codex-kimi-subagent-win
 export AGENT_SKILLS_DIR="/path/to/your/agent/skills"
 mkdir -p "$AGENT_SKILLS_DIR"
 ln -s "$PWD" "$AGENT_SKILLS_DIR/kimi"
-```
+~~~
 
-If a `kimi` Skill already exists in that directory, update or remove it intentionally before creating the link. Hosts may also load this repository's `SKILL.md` directly without a symlink.
+如果目标目录中已经存在 <code>kimi</code> Skill，请先确认是否需要更新或移除旧链接。不要在未确认的情况下覆盖其他 Skill。
 
-## First task
+## 第一次调用
 
-Invoke the Skill from your Agent:
+在主 Agent 中调用 Skill：
 
-```text
-Use $kimi to inspect this repository and implement the requested change.
-```
+~~~text
+使用 $kimi 检查当前仓库并实现请求的改动。
+~~~
 
-Or verify the wrapper directly:
+也可以直接调用包装器。
 
-```bash
+### Windows PowerShell
+
+~~~powershell
+.\scripts\ask_kimi.ps1 "解释当前请求路径" --workspace "C:\path\to\repository" --file "src\main.ts"
+~~~
+
+### Windows cmd.exe
+
+~~~bat
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ask_kimi.ps1 "解释当前请求路径" --workspace "C:\path\to\repository" --file "src\main.ts"
+~~~
+
+### macOS/Linux/Git Bash
+
+~~~bash
 ./scripts/ask_kimi.sh \
-  "Explain the active request path" \
+  "解释当前请求路径" \
   --workspace "/path/to/repository" \
   --file "src/main.ts"
-```
+~~~
 
-On Windows PowerShell:
+包装器会输出简短的工具进度，并在 <code>.runtime/</code> 下保存 Markdown 结果。结果中包含 <code>session_id</code>，便于在确实需要延续上下文时继续同一会话。
 
-```powershell
-.\scripts\ask_kimi.ps1 `
-  "Explain the active request path" `
-  --workspace "C:\path\to\repository" `
-  --file "src\main.ts"
-```
+## 续接会话
 
-From `cmd.exe`:
+~~~powershell
+.\scripts\ask_kimi.ps1 "现在为这个问题补充回归测试" --workspace "C:\path\to\repository" --session "session_..."
+~~~
 
-```bat
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ask_kimi.ps1 "Explain the active request path" --workspace "C:\path\to\repository" --file "src\main.ts"
-```
-
-Resume the returned session:
-
-```bash
+~~~bash
 ./scripts/ask_kimi.sh \
-  "Now add the missing regression test" \
+  "现在为这个问题补充回归测试" \
   --workspace "/path/to/repository" \
   --session "session_..."
-```
+~~~
 
-On Windows:
+只有在之前的上下文确实有价值时才建议续接会话；独立任务使用新的会话更容易控制上下文范围。
 
-```powershell
-.\scripts\ask_kimi.ps1 `
-  "Now add the missing regression test" `
-  --workspace "C:\path\to\repository" `
-  --session "session_..."
-```
+## 参数
 
-## Capabilities
+PowerShell 和 Bash 包装器提供一致的主要参数：
 
-- **Design-aware delegation** — favor Kimi for interface critique, layout, typography, design systems, and frontend polish.
-- **Focused context** — pass 1–4 priority code, image, or video paths without pasting their contents into the prompt.
-- **Session continuity** — capture Kimi's session ID and resume only when prior context is valuable.
-- **Compact handoff** — save the final response and tool summary as Markdown instead of forwarding raw JSONL.
-- **Failure diagnostics** — preserve useful errors while truncating output and redacting common token patterns.
-
-### Wrapper options
-
-| Option | Purpose |
+| 参数 | 作用 |
 | --- | --- |
-| `--workspace <path>` | Run Kimi from a chosen working directory. |
-| `--file <path>` | Add a priority code or media hint; repeatable. |
-| `--session <id>` | Resume a previous Kimi session. |
-| `--model <alias>` | Use a locally configured Kimi model alias. |
-| `--add-dir <path>` | Add another accessible workspace directory; repeatable. |
-| `--skills-dir <path>` | Replace Kimi's auto-discovered Skill directories for this run. |
-| `--kimi-path <path>` | Windows executable, batch file, or PowerShell script path when `kimi` is not discoverable on `PATH`. |
-| `--output <path>` | Choose the Markdown result path. |
+| <code>--workspace &lt;path&gt;</code> | 指定 Kimi 的工作目录。 |
+| <code>--file &lt;path&gt;</code> | 添加优先查看的代码、图片或视频路径，可重复传入。 |
+| <code>--session &lt;id&gt;</code> | 续接已有 Kimi 会话。 |
+| <code>--model &lt;alias&gt;</code> | 使用本地配置的 Kimi 模型别名。 |
+| <code>--add-dir &lt;path&gt;</code> | 为本次运行增加可访问目录，可重复传入。 |
+| <code>--skills-dir &lt;path&gt;</code> | 替换 Kimi 自动发现的 Skill 目录。 |
+| <code>--kimi-path &lt;path&gt;</code> | Kimi 不在 <code>PATH</code> 时，指定可执行文件、<code>.cmd</code>、<code>.bat</code> 或 PowerShell 脚本的绝对路径。 |
+| <code>--output &lt;path&gt;</code> | 指定 Markdown 结果文件路径。 |
 
-Task text can be the first positional argument, `--task`, or stdin.
+任务文本可以作为第一个位置参数，也可以通过 <code>--task</code> 或标准输入传入。
 
-## Limits and safety
+Windows 示例：
 
-### Kimi can inspect images, but it cannot generate them
+~~~powershell
+.\scripts\ask_kimi.ps1 "检查当前请求路径" --kimi-path "C:\Users\me\AppData\Roaming\npm\kimi.cmd" --workspace "C:\path\to\repository" --output ".runtime\kimi-result.md"
+~~~
 
-Use image and video paths as visual references for analysis, critique, or frontend implementation. Do **not** delegate image generation or image editing to this Skill; use a dedicated image tool for PNG, JPEG, WebP, or other image deliverables.
+## 工作方式
 
-### Prompt mode is not a read-only sandbox
+包装器负责以下工作：
 
-Kimi's non-interactive prompt mode may edit files or run commands under its automatic permission policy. It cannot be combined with Kimi's interactive `--plan` mode, so this wrapper deliberately does not pretend to offer `--read-only`. Use it only in trusted workspaces and only when the requested mutations are authorized.
+- 以非交互方式启动 Kimi CLI，并传递任务、工作目录和上下文文件
+- 读取 Kimi 的 <code>stream-json</code> 输出，显示紧凑的工具进度
+- 提取会话 ID，支持后续续接
+- 把最终回答和工具摘要写成 Markdown
+- 截断过长错误，清理常见的 Token 字样，避免把完整原始 JSONL 直接转交给主 Agent
+- 在结束、失败或中断时清理子进程和临时资源
 
-### Windows troubleshooting
+Windows 版本使用 .NET <code>Process</code> 启动 Kimi CLI，并异步读取标准错误输出；<code>.cmd</code>、<code>.bat</code> 和 <code>.ps1</code> 入口也可以通过 <code>--kimi-path</code> 使用。
 
-Check the local Kimi installation before delegating:
+## 安全边界
 
-```powershell
-kimi --version
-kimi doctor
-```
+### Kimi 可以读取图片，但本 Skill 不生成图片
 
-If the command is installed but not on `PATH`, provide its absolute path:
+可以把图片或视频路径作为视觉参考，用于分析、批评或前端实现。图片生成和图片编辑应交给专用图像工具，不要把本 Skill 当作图像生成器。
 
-```powershell
-.\scripts\ask_kimi.ps1 `
-  "Inspect the current request path" `
-  --kimi-path "C:\Users\me\AppData\Roaming\npm\kimi.cmd"
-```
+### Prompt 模式不是只读沙箱
 
-The PowerShell wrapper returns Kimi's non-zero exit code. Exit code `3` means blocked and `6` means paused on Kimi versions that support goal mode. Authentication remains owned by Kimi CLI; this project does not store credentials or add an API proxy.
+Kimi 的非交互 Prompt 模式可能会根据本地权限策略修改文件或运行命令。它不能与 Kimi 的交互式 <code>--plan</code> 模式组合，因此本项目没有伪装出 <code>--read-only</code> 选项。
 
-## Repository layout
+请只在已授权的可信工作区中使用，并在主 Agent 侧审查 Kimi 的修改。认证信息由 Kimi CLI 自己管理；本项目不保存凭据，也不增加 API 代理。
 
-```text
+PowerShell 包装器会返回 Kimi 的非零退出码：支持目标模式的 Kimi 版本中，退出码 <code>3</code> 表示被阻止，退出码 <code>6</code> 表示暂停。
+
+## Windows 故障排查
+
+如果 <code>kimi</code> 已安装但不在 <code>PATH</code>，传入绝对路径：
+
+~~~powershell
+.\scripts\ask_kimi.ps1 "检查当前请求路径" --kimi-path "C:\Users\me\AppData\Roaming\npm\kimi.cmd"
+~~~
+
+如果使用的是 PowerShell 7，可以将 <code>pwsh</code> 加入自动化环境；如果需要兼容系统自带环境，直接使用 <code>powershell.exe</code> 运行同一个脚本即可。
+
+## 项目结构
+
+~~~text
 .
-├── SKILL.md                 # Triggering metadata and agent workflow
-├── agents/openai.yaml       # Optional metadata for OpenAI hosts
-├── scripts/ask_kimi.sh      # Deterministic Kimi Code wrapper
-├── scripts/ask_kimi.ps1     # Native Windows PowerShell wrapper
-├── tests/test_ask_kimi.ps1  # Self-contained Windows regression tests
-└── assets/readme/hero.svg   # GitHub-safe project hero
-```
+├── SKILL.md                 # Skill 触发元数据和 Agent 工作流
+├── agents/openai.yaml       # OpenAI 宿主可选元数据
+├── scripts/ask_kimi.sh      # Bash 包装器
+├── scripts/ask_kimi.ps1     # Windows 原生 PowerShell 包装器
+├── tests/test_ask_kimi.ps1  # Windows 自包含回归测试
+└── assets/readme/hero.svg   # GitHub README 顶部图片
+~~~
 
-## Validate changes
+运行结果和临时文件默认写入 <code>.runtime/</code>；该目录已被 Git 忽略，不会作为项目代码提交。
 
-```bash
-bash -n scripts/ask_kimi.sh
-scripts/ask_kimi.sh --help
-python3 /path/to/skill-creator/scripts/quick_validate.py .
-```
+## 验证
 
-On Windows, run the PowerShell syntax and behavioral checks:
+### Windows
 
-```powershell
+~~~powershell
 $errors = $null
 $tokens = $null
 [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'scripts/ask_kimi.ps1'), [ref]$tokens, [ref]$errors) | Out-Null
 if ($errors.Count -gt 0) { $errors | ForEach-Object { $_.Message }; exit 1 }
+
 pwsh -NoProfile -File tests/test_ask_kimi.ps1
-```
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/test_ask_kimi.ps1
+~~~
 
-The regression test uses a temporary fake Kimi CLI and does not contact Kimi or read real credentials. It can also be run with `powershell.exe` to check Windows PowerShell 5.1 compatibility.
+回归测试使用临时的 Fake Kimi CLI，不会访问真实 Kimi 服务，也不会读取真实凭据。
 
-For behavioral changes, test a harmless new session, a resumed session, and one read-only tool call before publishing.
+### macOS/Linux/Git Bash
 
-## Contributing
+~~~bash
+bash -n scripts/ask_kimi.sh
+./scripts/ask_kimi.sh --help
+~~~
 
-Issues and focused pull requests are welcome. Keep the Skill concise, preserve macOS Bash 3.2 compatibility, and verify behavior against the currently installed `kimi --help` rather than assuming another Agent CLI uses the same flags.
+发布前还应在授权的测试工作区中验证新会话、续接会话和至少一次无副作用的工具调用。
 
-## License
+## 贡献
 
-The Skill and wrapper are released under the [MIT License](./LICENSE).
+欢迎提交 Issue 和聚焦的 Pull Request。修改包装器时，请同时考虑 Windows PowerShell 5.1、PowerShell 7 和 Bash 3.2 的兼容性，并以当前安装版本的 <code>kimi --help</code> 为准验证 CLI 参数，不要假设其他 Agent CLI 使用相同的选项。
 
-Kimi and the Kimi logo are trademarks or brand assets of Moonshot AI. This project is unofficial, is not affiliated with or endorsed by Moonshot AI, and uses the official mark only to identify Kimi Code compatibility. See [NOTICE](./NOTICE); the logo is not covered by this repository's MIT license.
+## 许可证与声明
+
+本项目的 Skill 和包装器使用 [MIT License](./LICENSE)。
+
+Kimi 及其 Logo 属于 Moonshot AI 的商标或品牌资产。本项目是非官方项目，与 Moonshot AI 没有隶属、赞助或背书关系；Logo 仅用于说明兼容 Kimi Code。详见 [NOTICE](./NOTICE)，Logo 不在本项目 MIT 许可证授权范围内。
