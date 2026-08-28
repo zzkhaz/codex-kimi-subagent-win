@@ -80,6 +80,7 @@ function Initialize-FakeKimi {
     New-Item -ItemType Directory -Path $fakeDirectory -Force | Out-Null
 
     $fakeCliPath = Join-Path $fakeDirectory 'fake kimi.ps1'
+    $batchCliPath = Join-Path $fakeDirectory 'fake kimi.cmd'
     $capturePath = Join-Path $script:TestRoot 'captured-cli.json'
 
     $fakeCli = @'
@@ -126,10 +127,17 @@ if ($env:FAKE_CLI_EXIT -and $env:FAKE_CLI_EXIT -ne '0') {
 }
 '@
     Write-TestFile -Path $fakeCliPath -Content $fakeCli
+    $batchCli = @"
+@echo off
+"$script:PowerShellExe" -NoProfile -ExecutionPolicy Bypass -File "$fakeCliPath"
+exit /b %ERRORLEVEL%
+"@
+    Write-TestFile -Path $batchCliPath -Content $batchCli
     $env:FAKE_CLI_CAPTURE = $capturePath
 
     return [pscustomobject]@{
         Path = $fakeCliPath
+        BatchPath = $batchCliPath
         CapturePath = $capturePath
     }
 }
@@ -234,6 +242,13 @@ function Test-ResumeFallbackUsesInputSession {
     Assert-Contains $result.Output 'session_id=resume-fallback'
 }
 
+function Test-BatchCliPathUsesWindowsLauncher {
+    $fake = Initialize-FakeKimi
+    $result = Invoke-Wrapper -Arguments @('-Task', 'Run through a batch CLI', '-KimiPath', $fake.BatchPath)
+    Assert-True ($result.ExitCode -eq 0) "Batch CLI invocation failed. Exit: $($result.ExitCode), output: $($result.Output)"
+    Assert-Contains $result.Output 'session_id=session-test-123'
+}
+
 function Test-NonZeroExitPreservesExitCodeAndRedacts {
     foreach ($exitCode in @(3, 6, 9)) {
         $fake = Initialize-FakeKimi
@@ -305,6 +320,7 @@ try {
     Invoke-Test 'help does not require kimi' ${function:Test-HelpDoesNotRequireKimi}
     Invoke-Test 'success captures protocol and paths' ${function:Test-SuccessCapturesProtocolAndPaths}
     Invoke-Test 'resume fallback uses input session' ${function:Test-ResumeFallbackUsesInputSession}
+    Invoke-Test 'batch CLI path uses Windows launcher' ${function:Test-BatchCliPathUsesWindowsLauncher}
     Invoke-Test 'non-zero exit preserves code and redacts secrets' ${function:Test-NonZeroExitPreservesExitCodeAndRedacts}
     Invoke-Test 'invalid inputs fail clearly' ${function:Test-InvalidInputsFailClearly}
     Invoke-Test 'invalid protocol does not overwrite output' ${function:Test-InvalidProtocolFailsWithoutOverwritingOutput}

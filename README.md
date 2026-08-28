@@ -16,12 +16,12 @@
 
 ## What this is
 
-An unofficial, host-agnostic [Agent Skill](./SKILL.md) that wraps the local [`kimi`](https://github.com/MoonshotAI/kimi-code) command for predictable, non-interactive delegation. Any Agent that can load `SKILL.md` and execute a shell command can use it.
+An unofficial, host-agnostic [Agent Skill](./SKILL.md) that wraps the local [`kimi`](https://github.com/MoonshotAI/kimi-code) command for predictable, non-interactive delegation. Any Agent that can load `SKILL.md` and execute a shell command can use it. Unix hosts use Bash; Windows hosts use the native PowerShell wrapper.
 
 Kimi is especially useful when a task benefits from strong UI/UX judgment, visual direction, design-system thinking, or polished frontend implementation. The wrapper adds the orchestration layer that a calling Agent needs: focused context, JSONL capture, compact progress, resumable sessions, and a Markdown handoff.
 
 ```text
-Agent request → ask_kimi.sh → Kimi stream-json → result.md + session_id → Agent review
+Agent request → ask_kimi.sh / ask_kimi.ps1 → Kimi stream-json → result.md + session_id → Agent review
 ```
 
 ## Proof, not ceremony
@@ -43,12 +43,21 @@ The caller reads the result, reviews the workspace changes, and can resume the s
 
 ## Install
 
-### Requirements
+### macOS/Linux requirements
 
 - macOS or Linux with Bash 3.2+
 - [Kimi Code CLI](https://github.com/MoonshotAI/kimi-code) installed and authenticated
 - [`jq`](https://jqlang.org/) available on `PATH`
 - An Agent that can load `SKILL.md` and run local shell commands
+
+### Windows requirements
+
+- Windows 10 or Windows 11
+- Windows PowerShell 5.1 or PowerShell 7+
+- [Kimi Code CLI](https://github.com/MoonshotAI/kimi-code) installed and authenticated
+- An Agent that can load `SKILL.md` and run a local PowerShell command
+
+The Windows entry point does not require Bash or `jq`. It accepts the same task, context, session, model, directory, and Markdown output options as the Bash wrapper.
 
 Clone the repository, then link it into the Skill directory used by your Agent:
 
@@ -79,12 +88,36 @@ Or verify the wrapper directly:
   --file "src/main.ts"
 ```
 
+On Windows PowerShell:
+
+```powershell
+.\scripts\ask_kimi.ps1 `
+  "Explain the active request path" `
+  --workspace "C:\path\to\repository" `
+  --file "src\main.ts"
+```
+
+From `cmd.exe`:
+
+```bat
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ask_kimi.ps1 "Explain the active request path" --workspace "C:\path\to\repository" --file "src\main.ts"
+```
+
 Resume the returned session:
 
 ```bash
 ./scripts/ask_kimi.sh \
   "Now add the missing regression test" \
   --workspace "/path/to/repository" \
+  --session "session_..."
+```
+
+On Windows:
+
+```powershell
+.\scripts\ask_kimi.ps1 `
+  "Now add the missing regression test" `
+  --workspace "C:\path\to\repository" `
   --session "session_..."
 ```
 
@@ -106,6 +139,7 @@ Resume the returned session:
 | `--model <alias>` | Use a locally configured Kimi model alias. |
 | `--add-dir <path>` | Add another accessible workspace directory; repeatable. |
 | `--skills-dir <path>` | Replace Kimi's auto-discovered Skill directories for this run. |
+| `--kimi-path <path>` | Windows executable, batch file, or PowerShell script path when `kimi` is not discoverable on `PATH`. |
 | `--output <path>` | Choose the Markdown result path. |
 
 Task text can be the first positional argument, `--task`, or stdin.
@@ -120,6 +154,25 @@ Use image and video paths as visual references for analysis, critique, or fronte
 
 Kimi's non-interactive prompt mode may edit files or run commands under its automatic permission policy. It cannot be combined with Kimi's interactive `--plan` mode, so this wrapper deliberately does not pretend to offer `--read-only`. Use it only in trusted workspaces and only when the requested mutations are authorized.
 
+### Windows troubleshooting
+
+Check the local Kimi installation before delegating:
+
+```powershell
+kimi --version
+kimi doctor
+```
+
+If the command is installed but not on `PATH`, provide its absolute path:
+
+```powershell
+.\scripts\ask_kimi.ps1 `
+  "Inspect the current request path" `
+  --kimi-path "C:\Users\me\AppData\Roaming\npm\kimi.cmd"
+```
+
+The PowerShell wrapper returns Kimi's non-zero exit code. Exit code `3` means blocked and `6` means paused on Kimi versions that support goal mode. Authentication remains owned by Kimi CLI; this project does not store credentials or add an API proxy.
+
 ## Repository layout
 
 ```text
@@ -127,6 +180,8 @@ Kimi's non-interactive prompt mode may edit files or run commands under its auto
 ├── SKILL.md                 # Triggering metadata and agent workflow
 ├── agents/openai.yaml       # Optional metadata for OpenAI hosts
 ├── scripts/ask_kimi.sh      # Deterministic Kimi Code wrapper
+├── scripts/ask_kimi.ps1     # Native Windows PowerShell wrapper
+├── tests/test_ask_kimi.ps1  # Self-contained Windows regression tests
 └── assets/readme/hero.svg   # GitHub-safe project hero
 ```
 
@@ -137,6 +192,18 @@ bash -n scripts/ask_kimi.sh
 scripts/ask_kimi.sh --help
 python3 /path/to/skill-creator/scripts/quick_validate.py .
 ```
+
+On Windows, run the PowerShell syntax and behavioral checks:
+
+```powershell
+$errors = $null
+$tokens = $null
+[System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'scripts/ask_kimi.ps1'), [ref]$tokens, [ref]$errors) | Out-Null
+if ($errors.Count -gt 0) { $errors | ForEach-Object { $_.Message }; exit 1 }
+pwsh -NoProfile -File tests/test_ask_kimi.ps1
+```
+
+The regression test uses a temporary fake Kimi CLI and does not contact Kimi or read real credentials. It can also be run with `powershell.exe` to check Windows PowerShell 5.1 compatibility.
 
 For behavioral changes, test a harmless new session, a resumed session, and one read-only tool call before publishing.
 

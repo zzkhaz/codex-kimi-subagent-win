@@ -23,14 +23,14 @@
 
 ## 方案
 
-Windows 端新增 `scripts/ask_kimi.ps1`，作为与 `ask_kimi.sh` 对等的入口。PowerShell 脚本负责参数解析和进程生命周期；它启动 `kimi` 非交互模式，使用 `--output-format stream-json` 逐行消费标准输出，并将标准错误异步收集为诊断信息。实现使用 .NET `System.Diagnostics.Process`、显式 UTF-8 标准输出编码和 `ReadToEndAsync()` 标准错误读取，避免长工具输出造成管道死锁。标准库 JSON 解析替代 Windows 端的 `jq` 依赖。
+Windows 端新增 `scripts/ask_kimi.ps1`，作为与 `ask_kimi.sh` 对等的入口。PowerShell 脚本负责参数解析和进程生命周期；它启动 `kimi` 非交互模式，使用 `--output-format stream-json` 逐行消费标准输出，并将标准错误异步收集为诊断信息。实现使用 .NET `System.Diagnostics.Process`、显式 UTF-8 标准输出编码和 `ReadToEndAsync()` 标准错误读取，避免长工具输出造成管道死锁。PowerShell 原生 JSON 解析替代 Windows 端的 `jq` 依赖；当 `--kimi-path` 指向 `.cmd` 或 `.bat` 时，入口先通过临时 PowerShell launcher 以参数数组转发，避免包含换行的 prompt 被 `cmd.exe /c` 截断；本地 `.ps1` shim 也可直接作为测试或开发用 CLI。
 
 两套入口共享同一外部协议，但不强行抽取跨平台运行时：Unix 保持 Bash 兼容性，Windows 使用 PowerShell 原生路径和进程处理。这样不会把 Bash 语义或 Git Bash 路径转换泄漏到 Windows 调用方。
 
 ## 文件职责
 
 - `scripts/ask_kimi.sh`：保留现有 Unix/macOS/Linux 包装器。
-- `scripts/ask_kimi.ps1`：Windows 10/11 包装器，支持与 Bash 入口相同的参数，并允许通过 `--kimi-path` 指定 `kimi.exe` 的绝对路径。
+- `scripts/ask_kimi.ps1`：Windows 10/11 包装器，支持与 Bash 入口相同的参数，并允许通过 `--kimi-path` 指定 `kimi.exe`、`.cmd`、`.bat` 或 `.ps1` 的绝对路径。
 - `SKILL.md`：声明平台选择、Windows 调用命令、可写非交互模式和结果读取规则。
 - `README.md`：补充 Windows 要求、安装、示例、故障排查和验证命令。
 - `tests/test_ask_kimi.ps1`：自包含回归测试，运行假的 Kimi CLI，不读取真实凭据或调用网络。
@@ -46,7 +46,7 @@ Windows 入口支持：
 - `--add-dir <path>`、`--skills-dir <path>`：可重复，必须指向存在的目录。
 - `--session <id>`：传给 Kimi CLI 以续接会话。
 - `--model <alias>`：传给 Kimi CLI 选择模型。
-- `--kimi-path <path>`：可选的 Kimi CLI 路径；未提供时按 `kimi` 命令搜索。
+- `--kimi-path <path>`：可选的 Kimi CLI 路径（`.exe`、`.cmd`、`.bat` 或 `.ps1`）；未提供时按 `kimi` 命令搜索。
 - `--output <path>`：Markdown 输出路径；相对路径相对于工作区，未提供时写入 Skill 的 `.runtime/`。
 - `--help`：只打印帮助，不要求 Kimi CLI 已安装。
 
