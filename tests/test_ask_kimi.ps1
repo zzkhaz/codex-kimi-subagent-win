@@ -4,6 +4,7 @@ $script:Passed = 0
 $script:Failed = 0
 $script:PowerShellExe = $null
 $script:TestRoot = $null
+$script:WrapperTempBefore = @()
 $script:WrapperPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/ask_kimi.ps1'
 
 function Assert-True {
@@ -295,6 +296,15 @@ function Test-InvalidProtocolFailsWithoutOverwritingOutput {
     Assert-True ((Get-Content -Raw -LiteralPath $output).Trim() -eq 'keep this output') 'Missing assistant content overwrote the existing output.'
 }
 
+function Test-WrapperTempFilesAreCleaned {
+    $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
+    $after = @(Get-ChildItem -LiteralPath $tempRoot -Directory -Filter 'kimi-wrapper-*' -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -ne $script:TestRoot -and -not $_.Name.StartsWith('kimi-wrapper-tests-') } |
+        Select-Object -ExpandProperty FullName)
+    $newDirectories = @($after | Where-Object { -not $script:WrapperTempBefore.Contains($_) })
+    Assert-True ($newDirectories.Count -eq 0) "Wrapper left new temporary directories: $($newDirectories -join ', ')"
+}
+
 function Invoke-Test {
     param(
         [string]$Name,
@@ -316,6 +326,9 @@ try {
     $script:PowerShellExe = Find-PowerShell
     $script:TestRoot = Join-Path ([IO.Path]::GetTempPath()) ('kimi-wrapper-tests-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $script:TestRoot -Force | Out-Null
+    $script:WrapperTempBefore = @(Get-ChildItem -LiteralPath ([IO.Path]::GetFullPath([IO.Path]::GetTempPath())) -Directory -Filter 'kimi-wrapper-*' -ErrorAction SilentlyContinue |
+        Where-Object { -not $_.Name.StartsWith('kimi-wrapper-tests-') } |
+        Select-Object -ExpandProperty FullName)
 
     Invoke-Test 'help does not require kimi' ${function:Test-HelpDoesNotRequireKimi}
     Invoke-Test 'success captures protocol and paths' ${function:Test-SuccessCapturesProtocolAndPaths}
@@ -324,6 +337,7 @@ try {
     Invoke-Test 'non-zero exit preserves code and redacts secrets' ${function:Test-NonZeroExitPreservesExitCodeAndRedacts}
     Invoke-Test 'invalid inputs fail clearly' ${function:Test-InvalidInputsFailClearly}
     Invoke-Test 'invalid protocol does not overwrite output' ${function:Test-InvalidProtocolFailsWithoutOverwritingOutput}
+    Invoke-Test 'temporary directories are cleaned' ${function:Test-WrapperTempFilesAreCleaned}
 }
 finally {
     if ($script:TestRoot -and (Test-Path -LiteralPath $script:TestRoot)) {
