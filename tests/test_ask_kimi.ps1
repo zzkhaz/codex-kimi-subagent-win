@@ -28,7 +28,7 @@ function Assert-Contains {
     if (-not $failureMessage) {
         $failureMessage = "Expected text to contain '$Expected'. Actual: $Text"
     }
-    Assert-True ($Text -like "*$Expected*") $failureMessage
+    Assert-True ($Text.IndexOf($Expected, [StringComparison]::Ordinal) -ge 0) $failureMessage
 }
 
 function Assert-NotContains {
@@ -42,10 +42,13 @@ function Assert-NotContains {
     if (-not $failureMessage) {
         $failureMessage = "Expected text not to contain '$Unexpected'. Actual: $Text"
     }
-    Assert-True (-not ($Text -like "*$Unexpected*")) $failureMessage
+    Assert-True ($Text.IndexOf($Unexpected, [StringComparison]::Ordinal) -lt 0) $failureMessage
 }
 
 function Find-PowerShell {
+    if ($PSVersionTable.PSEdition -eq 'Desktop') {
+        return (Join-Path $PSHOME 'powershell.exe')
+    }
     $pwsh = Get-Command 'pwsh' -ErrorAction SilentlyContinue
     if ($pwsh) {
         return $pwsh.Source
@@ -76,14 +79,26 @@ function Initialize-FakeKimi {
     $fakeDirectory = Join-Path $script:TestRoot 'fake kimi cli'
     New-Item -ItemType Directory -Path $fakeDirectory -Force | Out-Null
 
-    $emitterPath = Join-Path $fakeDirectory 'emit.ps1'
-    $fakeCliPath = Join-Path $fakeDirectory 'fake kimi.cmd'
+    $fakeCliPath = Join-Path $fakeDirectory 'fake kimi.ps1'
     $capturePath = Join-Path $script:TestRoot 'captured-cli.json'
 
-    $emitter = @'
+    $fakeCli = @'
+param(
+    [string]$S,
+    [string]$m,
+    [string]$p,
+    [Parameter(ValueFromRemainingArguments = $true)]
+    [string[]]$CliArgs
+)
+
+$capturedArgs = @()
+if ($S) { $capturedArgs += @('-S', $S) }
+if ($m) { $capturedArgs += @('-m', $m) }
+if ($p) { $capturedArgs += @('-p', $p) }
+$capturedArgs += @($CliArgs)
 $capture = [ordered]@{
     cwd = (Get-Location).Path
-    raw_args = $env:FAKE_CLI_RAW_ARGS
+    raw_args = @($capturedArgs)
 }
 $capture | ConvertTo-Json -Compress | Set-Content -LiteralPath $env:FAKE_CLI_CAPTURE -Encoding UTF8
 
@@ -110,17 +125,8 @@ if ($env:FAKE_CLI_EXIT -and $env:FAKE_CLI_EXIT -ne '0') {
     exit ([int]$env:FAKE_CLI_EXIT)
 }
 '@
-    Write-TestFile -Path $emitterPath -Content $emitter
-
-    $batch = @"
-@echo off
-setlocal
-set "FAKE_CLI_RAW_ARGS=%*"
-set "FAKE_CLI_CAPTURE=$capturePath"
-"$script:PowerShellExe" -NoProfile -ExecutionPolicy Bypass -File "$emitterPath"
-exit /b %ERRORLEVEL%
-"@
-    Write-TestFile -Path $fakeCliPath -Content $batch
+    Write-TestFile -Path $fakeCliPath -Content $fakeCli
+    $env:FAKE_CLI_CAPTURE = $capturePath
 
     return [pscustomobject]@{
         Path = $fakeCliPath
@@ -137,16 +143,20 @@ function Invoke-Wrapper {
 
     $oldMode = $env:FAKE_CLI_MODE
     $oldExit = $env:FAKE_CLI_EXIT
+    $oldErrorAction = $ErrorActionPreference
     try {
         $env:FAKE_CLI_MODE = $Mode
         $env:FAKE_CLI_EXIT = [string]$FakeExit
-        $output = @(& $script:PowerShellExe -NoProfile -ExecutionPolicy Bypass -File $script:WrapperPath @Arguments 2>&1 | ForEach-Object { $_.ToString() })
+        $ErrorActionPreference = 'Continue'
+        $output = @(& $script:PowerShellExe -NoProfile -ExecutionPolicy Bypass -File $script:WrapperPath @Arguments 2>&1)
+        $exitCode = $LASTEXITCODE
         return [pscustomobject]@{
-            ExitCode = $LASTEXITCODE
-            Output = ($output -join [Environment]::NewLine)
+            ExitCode = $exitCode
+            Output = (($output | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine)
         }
     }
     finally {
+        $ErrorActionPreference = $oldErrorAction
         if ($null -eq $oldMode) { Remove-Item Env:FAKE_CLI_MODE -ErrorAction SilentlyContinue } else { $env:FAKE_CLI_MODE = $oldMode }
         if ($null -eq $oldExit) { Remove-Item Env:FAKE_CLI_EXIT -ErrorAction SilentlyContinue } else { $env:FAKE_CLI_EXIT = $oldExit }
     }
@@ -197,23 +207,24 @@ function Test-SuccessCapturesProtocolAndPaths {
     Assert-Contains $markdown '## Summary'
     Assert-Contains $markdown 'Implemented the requested Windows behavior.'
     Assert-Contains $markdown '## Tools used'
-    Assert-Contains $markdown '- `Read` ×2'
     Assert-Contains $markdown '- `Edit` ×1'
+    Assert-Contains $markdown '- `Read` ×2'
     Assert-Contains $markdown 'tools'
     Assert-Contains $result.Output '[kimi] tool: Read'
 
     $capture = Get-Content -Raw -LiteralPath $fake.CapturePath | ConvertFrom-Json
     Assert-True ($capture.cwd -eq ([IO.Path]::GetFullPath($workspace))) "CLI cwd was not workspace: $($capture.cwd)"
-    Assert-Contains $capture.raw_args '-S resume-123'
-    Assert-Contains $capture.raw_args '-m kimi-code/test'
-    Assert-Contains $capture.raw_args '--skills-dir'
-    Assert-Contains $capture.raw_args $skills
-    Assert-Contains $capture.raw_args '--add-dir'
-    Assert-Contains $capture.raw_args $additional
-    Assert-Contains $capture.raw_args '--output-format stream-json'
-    Assert-Contains $capture.raw_args '-p'
-    Assert-Contains $capture.raw_args ([IO.Path]::GetFullPath($source)) 'Resolved file hint was not included in the prompt.'
-    Assert-Contains $capture.raw_args '(exists)' 'File existence marker was not included in the prompt.'
+    $rawArgs = (@($capture.raw_args) -join ' | ')
+    Assert-Contains $rawArgs '-S | resume-123'
+    Assert-Contains $rawArgs '-m | kimi-code/test'
+    Assert-Contains $rawArgs '--skills-dir'
+    Assert-Contains $rawArgs $skills
+    Assert-Contains $rawArgs '--add-dir'
+    Assert-Contains $rawArgs $additional
+    Assert-Contains $rawArgs '--output-format | stream-json'
+    Assert-Contains $rawArgs '-p'
+    Assert-Contains $rawArgs ([IO.Path]::GetFullPath($source)) 'Resolved file hint was not included in the prompt.'
+    Assert-Contains $rawArgs '(exists)' 'File existence marker was not included in the prompt.'
 }
 
 function Test-ResumeFallbackUsesInputSession {
@@ -261,12 +272,12 @@ function Test-InvalidProtocolFailsWithoutOverwritingOutput {
     $noJson = Invoke-Wrapper -Mode 'no-json' -Arguments @('-Task', 'Run invalid JSON case', '-Workspace', $workspace, '-KimiPath', $fake.Path, '-Output', $output)
     Assert-True ($noJson.ExitCode -ne 0) 'A stream without JSONL must fail.'
     Assert-Contains $noJson.Output 'no JSONL'
-    Assert-True ((Get-Content -Raw -LiteralPath $output) -eq 'keep this output') 'Invalid JSONL overwrote the existing output.'
+    Assert-True ((Get-Content -Raw -LiteralPath $output).Trim() -eq 'keep this output') 'Invalid JSONL overwrote the existing output.'
 
     $noAssistant = Invoke-Wrapper -Mode 'no-assistant' -Arguments @('-Task', 'Run missing assistant case', '-Workspace', $workspace, '-KimiPath', $fake.Path, '-Output', $output)
     Assert-True ($noAssistant.ExitCode -ne 0) 'A stream without final assistant content must fail.'
     Assert-Contains $noAssistant.Output 'final assistant'
-    Assert-True ((Get-Content -Raw -LiteralPath $output) -eq 'keep this output') 'Missing assistant content overwrote the existing output.'
+    Assert-True ((Get-Content -Raw -LiteralPath $output).Trim() -eq 'keep this output') 'Missing assistant content overwrote the existing output.'
 }
 
 function Invoke-Test {
